@@ -137,35 +137,33 @@ def test_follow_up_keeps_the_conversation(client, vector_store):
     agent, _ = use_orchestrator(
         vector_store,
         orchestrator=[
-            calls(("list_fields", {})),
-            AIMessage(content="Which field? Minneriya Paddy Fields is the one I know."),
-            AIMessage(content="Thanks, I will use SL-PADDY-MINNERIYA."),
+            AIMessage(content="Your Minneriya field needs a look."),
+            AIMessage(content="Thanks, I will keep using SL-PADDY-MINNERIYA."),
         ],
     )
 
-    first = chat(client, "Is my field stressed?")
-    second = chat(client, "Minneriya", thread_id=first["thread_id"])
+    first = chat(client, "Is my Minneriya field stressed?")
+    second = chat(client, "What about next week?", thread_id=first["thread_id"])
 
-    assert first["tools_called"] == ["list_fields"]
-    assert second["tools_called"] == []
+    assert first["status"] == "answered"
+    assert second["thread_id"] == first["thread_id"]
     messages = agent.get_state({"configurable": {"thread_id": first["thread_id"]}}).values["messages"]
-    assert [m.text for m in messages if m.type == "human"] == ["Is my field stressed?", "Minneriya"]
+    assert [m.text for m in messages if m.type == "human"] == [
+        "Is my Minneriya field stressed?",
+        "What about next week?",
+    ]
 
 
-def test_a_specialist_needs_a_saved_field(client, vector_store):
-    _, models = use_orchestrator(
-        vector_store,
-        orchestrator=[
-            calls(("ask_weather_agent", {"task": "Rain last week"})),
-            AIMessage(content="Which field do you mean?"),
-        ],
-    )
+def test_a_field_state_question_without_a_field_does_not_call_a_specialist(client, vector_store):
+    _, models = use_orchestrator(vector_store, orchestrator=[AIMessage(content="unused")])
 
     body = chat(client, "Has it rained?")
 
-    # The field comes from the saved requirements, so without one the specialist never runs.
-    assert body["findings"]["weather"]["summary"].startswith("No field is saved yet")
+    assert body["status"] == "needs_clarification"
+    assert body["answer"] == "Which field is this about?"
+    assert body["tools_called"] == []
     assert models["weather"].calls == 0
+    assert models["orchestrator"].calls == 0
 
 
 # Central memory
@@ -253,7 +251,7 @@ def test_a_decision_ends_with_the_advisory_agent(client, vector_store):
         advisory=[AIMessage(content=f"Wait. Heavy rain is expected (weather) and spray washes off [{passage}].")],
     )
 
-    body = chat(client, "Should I spray my Minneriya field this week?")
+    body = chat(client, "Should I spray fungicide on my Minneriya field this week?")
 
     assert body["tools_called"][-1] == "ask_advisory_agent"
     # return_direct: the Advisory Agent's answer is the reply, with no extra orchestrator turn.

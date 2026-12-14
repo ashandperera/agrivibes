@@ -240,3 +240,13 @@ class ClarificationManager:
             problem=problem,
             answer=question,
         )
+
+
+def saved_field_id(store, user_id: str) -> str | None:
+    """The farmer's saved field from the orchestrator store, if one is already known."""
+    if store is None:
+        return None
+    saved = store.get(("farmers", user_id), "farm")
+    if saved is None:
+        return None
+    return saved.value.get("field_id")

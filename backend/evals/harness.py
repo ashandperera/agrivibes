@@ -65,6 +65,7 @@ async def build_service(settings: Settings, use_pinecone: bool) -> ChatService:
     guards = specialist_guardrails(settings)
     moderate = (openai_moderation(settings.openai_api_key.get_secret_value(), settings.moderation_model)
                 if settings.moderation else None)
+    store = InMemoryStore()
     orchestrator = build_orchestrator(
         model,
         fieldsat,
@@ -73,10 +74,10 @@ async def build_service(settings: Settings, use_pinecone: bool) -> ChatService:
         build_fieldoracle_agent(model, vector_store, k=settings.search_k),
         build_advisory_agent(model, advisory_guardrails(settings)),
         checkpointer=InMemorySaver(),
-        store=InMemoryStore(),
+        store=store,
         guardrails=orchestrator_guardrails(settings, moderate),
     )
-    return ChatService(orchestrator)
+    return ChatService(orchestrator, store=store)
 
 
 def pinecone_available(settings: Settings) -> bool:
