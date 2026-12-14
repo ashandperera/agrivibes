@@ -42,5 +42,5 @@ class FallbackIntakeReader:
             if isinstance(reading, IntakeReading):
                 return reading
             return IntakeReading.model_validate(reading)
-        except Exception:
+        except Exception:  # noqa: BLE001 - any classifier failure must fall back to the rules
             return self.rules.read(message)
