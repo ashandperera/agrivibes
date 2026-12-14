@@ -36,6 +36,7 @@ from agrivibe.core.tracing import Observability, create_observability, create_tr
 from agrivibe.db.vectorstore import create_vector_store
 from agrivibe.service.answering import AnswerService
 from agrivibe.service.chatting import ChatService
+from agrivibe.service.intake import ClarificationManager, FieldCatalog, RuleIntakeReader
 from agrivibe.service.intake_llm import FallbackIntakeReader
 from agrivibe.service.knowledge import KnowledgeService
 
@@ -97,7 +98,7 @@ def get_answer_service() -> AnswerService:
     return AnswerService(rag_agent, get_tracer())
 
 
-def build_chat_service(settings: Settings, fieldsat: FieldSat) -> ChatService:
+def build_chat_service(settings: Settings, fieldsat: FieldSat, catalog: FieldCatalog | None = None) -> ChatService:
     """Builds the specialists and the orchestrator that calls them.
 
     Called once, from the lifespan in main.py: the FieldSat tools are only known after
@@ -106,10 +107,12 @@ def build_chat_service(settings: Settings, fieldsat: FieldSat) -> ChatService:
     Args:
         settings: Application settings.
         fieldsat: The tools and instructions loaded from the FieldSat MCP server.
+        catalog: Registered fields for intake. The default four fields are used when omitted.
 
     Returns:
         The service behind POST /chat.
     """
+    catalog = catalog if catalog is not None else FieldCatalog()
     model = create_chat_model(settings)
     # Lesson 3: the guardrails each agent needs (core/guardrails.py). GUARDRAILS=false leaves only the error counter.
     specialist_guards = specialist_guardrails(settings)
@@ -147,12 +150,14 @@ def build_chat_service(settings: Settings, fieldsat: FieldSat) -> ChatService:
         ), *prompt_tracing(settings, "agrivibe-orchestrator", fieldsat.prompt(ORCHESTRATOR_PROMPT))],
     )
     tags = [f"guardrails:{'on' if settings.guardrails else 'off'}"]
+    reader = FallbackIntakeReader(model, rules=RuleIntakeReader(catalog))
     return ChatService(
         orchestrator,
         observability=get_observability(),
         tags=tags,
         store=store,
-        reader=FallbackIntakeReader(model),
+        reader=reader,
+        manager=ClarificationManager(catalog),
     )
 
 

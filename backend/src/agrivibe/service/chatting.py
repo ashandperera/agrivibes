@@ -8,7 +8,7 @@ from agrivibe.core.guardrails import start_recording
 from agrivibe.core.tracing import Observability, run_config
 from agrivibe.models.chat import ChatResponse
 from agrivibe.service.answering import current_turn
-from agrivibe.service.intake import ClarificationManager, RuleIntakeReader, saved_field_id
+from agrivibe.service.intake import ClarificationManager, RuleIntakeReader, handoff_message, saved_field_id
 
 
 def tools_called(messages: list[BaseMessage]) -> list[str]:
@@ -69,6 +69,10 @@ class ChatService:
             and findings. A missing required slot returns `needs_clarification` without
             calling the orchestrator.
         """
+        conversation_started = False
+        if thread_id:
+            snapshot = self.orchestrator.get_state({"configurable": {"thread_id": thread_id}})
+            conversation_started = bool((snapshot.values or {}).get("messages"))
         thread_id = thread_id or str(uuid4())
         trace_id, tracer = None, self.tracer
         if self.observability is not None:
@@ -82,6 +86,7 @@ class ChatService:
             thread_id=thread_id,
             reading=reading,
             saved_field_id=saved_field_id(self.store, user_id),
+            conversation_started=conversation_started,
         )
         if decision.action != "proceed":
             return ChatResponse(
@@ -97,9 +102,10 @@ class ChatService:
                 trace_id=trace_id,
             )
         events = start_recording()  # guardrails and tool errors append here during the run
+        orchestrator_message = handoff_message(decision) if decision.field_id or decision.problem else message
         result = await self.orchestrator.ainvoke(
             # The empty findings clear the last question's evidence (see merge_findings).
-            {"messages": [{"role": "user", "content": message}], "findings": {}},
+            {"messages": [{"role": "user", "content": orchestrator_message}], "findings": {}},
             run_config("chat", thread_id, tracer, user_id, self.tags),
             context=FarmerContext(user_id=user_id),
         )

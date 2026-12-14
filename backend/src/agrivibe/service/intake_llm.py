@@ -1,14 +1,26 @@
 """Structured LLM intake, with the rule reader as a fallback when the model fails."""
 
-from agrivibe.service.intake import IntakeReading, RuleIntakeReader
+from agrivibe.service.intake import IntakeReading, RuleIntakeReader, looks_like_knowledge
 
 INTAKE_PROMPT = """Classify one farmer message for AgriVibe intake.
-question_type is decision, field_state, or knowledge.
-field_id is the explicit SL-PADDY or SL-TEA id, or null.
+question_type is decision, field_state, knowledge, or unclear.
+Use unclear when the farmer has not said whether they want a field check, a spray or fertiliser decision, or a guide question.
+field_id is the explicit SL-PADDY or SL-TEA id, or null. Do not invent an id.
 problem is a specific crop problem or treatment such as leaf blast or fungicide.
 A bare "Should I spray?" has problem null.
 Set ambiguous_field true only when the message names two fields.
 Return only the schema."""
+
+
+def _unclear_if_empty_knowledge(reading: IntakeReading, message: str) -> IntakeReading:
+    if (
+        reading.question_type == "knowledge"
+        and not looks_like_knowledge(message)
+        and reading.field_id is None
+        and reading.problem is None
+    ):
+        return reading.model_copy(update={"question_type": "unclear"})
+    return reading
 
 
 class FallbackIntakeReader:
@@ -40,7 +52,7 @@ class FallbackIntakeReader:
             if reading is None or getattr(reading, "question_type", None) is None:
                 return self.rules.read(message)
             if isinstance(reading, IntakeReading):
-                return reading
-            return IntakeReading.model_validate(reading)
+                return _unclear_if_empty_knowledge(reading, message)
+            return _unclear_if_empty_knowledge(IntakeReading.model_validate(reading), message)
         except Exception:  # noqa: BLE001 - any classifier failure must fall back to the rules
             return self.rules.read(message)

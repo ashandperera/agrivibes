@@ -22,7 +22,13 @@ Vague farmer questions were reaching the specialists. A message such as "Should 
 
 `spray` alone is not the problem slot. `fungicide`, `fertiliser`, and named diseases such as leaf blast do fill it.
 
-Field names resolve only through the alias table and explicit `SL-PADDY-*` / `SL-TEA-*` IDs. Intake does not call FieldSat. More than one match is ambiguous, and the farmer is asked to name one field.
+At startup the backend loads the intake catalog from FieldSat `list_fields` over MCP. If that lookup fails or returns no fields, intake uses the built-in catalog: Minneriya Paddy Fields, Sammanthurai Plains / Gal Oya Scheme, Mahaweli System H / Kala Wewa Basin, and Pedro Tea Estate. Chat-turn intake does not call FieldSat, and the startup lookup is not added to `tools_called`. A field resolves from a short alias (`minneriya`, `sammanthurai`, `kala wewa`, `kalawewa`, `pedro`), a registered name, or an explicit `SL-PADDY-*` / `SL-TEA-*` id. More than one match is ambiguous, and the farmer is asked to name one field. `my field` is not a field name. Intake does not invent an id.
+
+If a reply to the field question does not match a registered field, intake says `I could not match that name to a registered field.` and asks which field again, listing the catalog names. That unmatched reply does not fill the problem slot.
+
+An unclear message such as `Help` is asked: `Do you want a field check, a spray or fertiliser decision, or a guide question?`
+
+When intake proceeds and a field or problem was resolved, the orchestrator receives the original question, then `Field: {id}` and `Problem: {problem}` when those slots are known. A knowledge question with no resolved slot is sent unchanged. The chat response `message` stays the farmer's latest text.
 
 Do not ask for the field when that farmer's saved field is already in the orchestrator store.
 
@@ -36,4 +42,4 @@ Intake never asks more than two clarifying questions in a row. After that it ret
 
 ## Limitation
 
-The rule list can miss a rare wording. The LLM fallback runs only on exceptions or a missing `question_type`, so a confident wrong classification is not retried.
+The rule list can miss a rare wording. The LLM fallback runs only on exceptions or a missing `question_type`. A confident wrong model classification is corrected only by the knowledge-to-unclear check: if the model says `knowledge` and the message has no knowledge hint, no field, and no problem, Python treats it as `unclear`.

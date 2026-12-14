@@ -77,6 +77,7 @@ async def build_service(settings: Settings, use_pinecone: bool) -> ChatService:
         store=store,
         guardrails=orchestrator_guardrails(settings, moderate),
     )
+    # Intake stays on RuleIntakeReader and the default four registered fields.
     return ChatService(orchestrator, store=store)
 
 

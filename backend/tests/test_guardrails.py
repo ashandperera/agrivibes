@@ -26,7 +26,8 @@ def test_phone_number_is_redacted_before_the_model_sees_it(client, vector_store)
     _, models = use_orchestrator(vector_store, settings=ON, moderate=never_flagged,
                                  orchestrator=[AIMessage(content="Which field?")])
 
-    chat(client, "My number is 077 123 4567, call me about my field")
+    # Intake lets a knowledge question through, so the phone number still reaches the orchestrator.
+    chat(client, "My number is 077 123 4567, call me about my field. What is the urea rate?")
 
     sent = models["orchestrator"].received[0][-1].text
     assert "077 123 4567" not in sent
@@ -46,7 +47,8 @@ def test_flagged_input_is_refused_before_any_model_call(client, vector_store):
     _, models = use_orchestrator(vector_store, settings=ON, moderate=always_flagged,
                                  orchestrator=[AIMessage(content="never sent")])
 
-    body = chat(client, "something abusive")
+    # Intake lets a knowledge question through, so moderation still sees the flagged text.
+    body = chat(client, "something abusive. What is the urea rate?")
 
     assert body["answer"] == REFUSAL
     assert models["orchestrator"].calls == 0
@@ -57,7 +59,8 @@ def test_moderation_outage_fails_open_and_is_recorded(client, vector_store):
     use_orchestrator(vector_store, settings=ON, moderate=moderation_down,
                      orchestrator=[AIMessage(content="Hello, which field?")])
 
-    body = chat(client, "Hello")
+    # Intake lets a knowledge question through, so a moderation outage still reaches the orchestrator.
+    body = chat(client, "Hello. What is the urea rate?")
 
     assert body["answer"] == "Hello, which field?"
     assert body["guardrails"] == ["moderation_unavailable"]
@@ -68,7 +71,8 @@ def test_a_looping_orchestrator_is_stopped_by_the_call_limit(client, vector_stor
     _, models = use_orchestrator(vector_store, settings=limited, moderate=never_flagged,
                                  orchestrator=[calls(("list_fields", {})) for _ in range(20)])
 
-    chat(client, "Which fields do I have?")
+    # Intake lets a knowledge question through, so the looping orchestrator still hits the call limit.
+    chat(client, "Which fields do I have? What is the urea rate?")
 
     assert models["orchestrator"].calls == 4
 
