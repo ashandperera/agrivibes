@@ -55,6 +55,8 @@ def source_list(turn: Turn) -> list[dict]:
 def turn_messages(turn: Turn, n: int) -> list[dict]:
     """One turn: the farmer's question, how AgriVibe worked it out, its answer, and its sources."""
     answer = {"role": "assistant", "content": cite(turn.answer, turn.sources)}
+    if turn.status == "needs_clarification":
+        return [{"role": "user", "content": turn.message}, answer]
     return [{"role": "user", "content": turn.message}, *trace(turn, n), answer, *source_list(turn)]
 
 
