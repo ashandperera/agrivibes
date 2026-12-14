@@ -36,6 +36,7 @@ from agrivibe.core.tracing import Observability, create_observability, create_tr
 from agrivibe.db.vectorstore import create_vector_store
 from agrivibe.service.answering import AnswerService
 from agrivibe.service.chatting import ChatService
+from agrivibe.service.intake_llm import FallbackIntakeReader
 from agrivibe.service.knowledge import KnowledgeService
 
 
@@ -146,7 +147,13 @@ def build_chat_service(settings: Settings, fieldsat: FieldSat) -> ChatService:
         ), *prompt_tracing(settings, "agrivibe-orchestrator", fieldsat.prompt(ORCHESTRATOR_PROMPT))],
     )
     tags = [f"guardrails:{'on' if settings.guardrails else 'off'}"]
-    return ChatService(orchestrator, observability=get_observability(), tags=tags, store=store)
+    return ChatService(
+        orchestrator,
+        observability=get_observability(),
+        tags=tags,
+        store=store,
+        reader=FallbackIntakeReader(model),
+    )
 
 
 def get_chat_service(request: Request) -> ChatService:

@@ -221,3 +221,25 @@ def test_an_ambiguous_field_asks_the_farmer_to_choose():
     )
     assert decision.answer == AMBIGUOUS_FIELD_QUESTION
     assert decision.field_id is None
+
+
+import asyncio
+
+from agrivibe.service.intake_llm import FallbackIntakeReader
+
+
+class _BrokenStructured:
+    async def ainvoke(self, prompt: str):
+        raise RuntimeError("down")
+
+
+class _BrokenModel:
+    def with_structured_output(self, schema):
+        return _BrokenStructured()
+
+
+def test_a_failing_llm_reader_uses_the_rules():
+    reader = FallbackIntakeReader(_BrokenModel())
+    reading = asyncio.run(reader.read("Should I spray?"))
+    assert reading.question_type == "decision"
+    assert reading.problem is None

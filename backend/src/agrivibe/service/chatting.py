@@ -34,7 +34,7 @@ class ChatService:
         observability: Observability | None = None,
         tags: list[str] | None = None,
         manager: ClarificationManager | None = None,
-        reader: RuleIntakeReader | None = None,
+        reader=None,
         store=None,
     ):
         """Initializes the service.
@@ -45,7 +45,7 @@ class ChatService:
             observability: Langfuse, one trace per turn with a known id (Lesson 3). Takes precedence over `tracer`.
             tags: Tags for every trace, for example ["guardrails:on"].
             manager: Pending-slot manager. A new in-memory manager is used when omitted.
-            reader: Intake reader. The deterministic rule reader is used when omitted.
+            reader: Intake reader with a `read` method. Sync or async. The rule reader is used when omitted.
             store: The LangGraph store that holds each farmer's saved field, or None.
         """
         self.orchestrator = orchestrator
@@ -74,6 +74,8 @@ class ChatService:
         if self.observability is not None:
             trace_id, tracer = self.observability.new_trace()
         reading = self.reader.read(message)
+        if hasattr(reading, "__await__"):
+            reading = await reading
         decision = self.manager.decide(
             message=message,
             user_id=user_id,
