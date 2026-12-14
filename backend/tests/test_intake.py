@@ -41,3 +41,47 @@ def test_my_field_is_not_a_field_name():
 
 def test_two_field_names_are_ambiguous():
     assert resolve_field("Minneriya or Kala Wewa") == FIELD_AMBIGUOUS
+
+
+from agrivibe.service.intake import RuleIntakeReader
+
+
+def test_bare_spray_is_a_decision_without_a_problem():
+    reading = RuleIntakeReader().read("Should I spray?")
+    assert reading.question_type == "decision"
+    assert reading.field_id is None
+    assert reading.problem is None
+
+
+def test_spray_fungicide_on_minneriya_fills_both_slots():
+    reading = RuleIntakeReader().read("Should I spray fungicide on my Minneriya field this week?")
+    assert reading.question_type == "decision"
+    assert reading.field_id == "SL-PADDY-MINNERIYA"
+    assert reading.problem == "fungicide"
+
+
+def test_apply_fertiliser_fills_the_problem():
+    reading = RuleIntakeReader().read("I farm SL-PADDY-MINNERIYA. Should I apply fertiliser this week?")
+    assert reading.question_type == "decision"
+    assert reading.field_id == "SL-PADDY-MINNERIYA"
+    assert reading.problem == "fertiliser"
+
+
+def test_stress_without_a_field_is_field_state():
+    reading = RuleIntakeReader().read("Is my field stressed?")
+    assert reading.question_type == "field_state"
+    assert reading.field_id is None
+    assert reading.ambiguous_field is False
+
+
+def test_a_guide_question_is_knowledge():
+    reading = RuleIntakeReader().read("When is the first top dressing due?")
+    assert reading.question_type == "knowledge"
+    assert reading.problem is None
+
+
+def test_two_fields_are_flagged_ambiguous():
+    reading = RuleIntakeReader().read("Should I spray fungicide on Minneriya or Kala Wewa?")
+    assert reading.ambiguous_field is True
+    assert reading.field_id is None
+    assert reading.problem == "fungicide"

@@ -59,3 +59,62 @@ def resolve_field(message: str) -> str | None:
     if len(found) == 1:
         return found[0]
     return None
+
+
+PROBLEM_PHRASES: tuple[str, ...] = (
+    "leaf blast",
+    "brown spot",
+    "sheath blight",
+    "fungicide",
+    "fertiliser",
+    "fertilizer",
+    "pesticide",
+    "herbicide",
+    "insecticide",
+    "urea",
+    "insects",
+    "weeds",
+    "pest",
+    "blast",
+)
+
+
+class IntakeReading(BaseModel):
+    """What one message contributes before the manager merges saved state."""
+
+    question_type: QuestionType
+    field_id: str | None = None
+    problem: str | None = None
+    ambiguous_field: bool = False
+
+
+def classify(message: str) -> QuestionType:
+    """Question type from keywords. Decision wins over field-state."""
+    text = message.lower()
+    if any(hint in text for hint in ("should i", "can i", "shall i", "spray", "fertilis", "fertiliz")):
+        return "decision"
+    if any(hint in text for hint in ("stressed", "stress", "healthy", "rained", "rain", "ndvi")):
+        return "field_state"
+    return "knowledge"
+
+
+def extract_problem(message: str) -> str | None:
+    """A specific issue or treatment. A bare 'spray' is not a problem."""
+    text = message.lower()
+    for phrase in PROBLEM_PHRASES:
+        if phrase in text:
+            return phrase
+    return None
+
+
+class RuleIntakeReader:
+    """Deterministic intake. Tests and the LLM fallback use this."""
+
+    def read(self, message: str) -> IntakeReading:
+        field = resolve_field(message)
+        return IntakeReading(
+            question_type=classify(message),
+            field_id=None if field in (None, FIELD_AMBIGUOUS) else field,
+            problem=extract_problem(message),
+            ambiguous_field=field == FIELD_AMBIGUOUS,
+        )
