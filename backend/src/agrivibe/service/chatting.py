@@ -8,6 +8,7 @@ from agrivibe.core.guardrails import start_recording
 from agrivibe.core.tracing import Observability, run_config
 from agrivibe.models.chat import ChatResponse
 from agrivibe.service.answering import current_turn
+from agrivibe.service.intake import ClarificationManager, RuleIntakeReader, handoff_message, saved_field_id
 
 
 def tools_called(messages: list[BaseMessage]) -> list[str]:
@@ -32,6 +33,9 @@ class ChatService:
         tracer: BaseCallbackHandler | None = None,
         observability: Observability | None = None,
         tags: list[str] | None = None,
+        manager: ClarificationManager | None = None,
+        reader=None,
+        store=None,
     ):
         """Initializes the service.
 
@@ -40,11 +44,17 @@ class ChatService:
             tracer: A callback handler to trace with, or None. Tests pass a recording one.
             observability: Langfuse, one trace per turn with a known id (Lesson 3). Takes precedence over `tracer`.
             tags: Tags for every trace, for example ["guardrails:on"].
+            manager: Pending-slot manager. A new in-memory manager is used when omitted.
+            reader: Intake reader with a `read` method. Sync or async. The rule reader is used when omitted.
+            store: The LangGraph store that holds each farmer's saved field, or None.
         """
         self.orchestrator = orchestrator
         self.tracer = tracer
         self.observability = observability
         self.tags = tags or []
+        self.manager = manager or ClarificationManager()
+        self.reader = reader or RuleIntakeReader()
+        self.store = store
 
     async def chat(self, message: str, user_id: str, thread_id: str | None = None) -> ChatResponse:
         """Sends one message to the orchestrator and returns its reply.
@@ -56,16 +66,46 @@ class ChatService:
 
         Returns:
             The reply, the tools the orchestrator called for it, and the saved requirements
-            and findings.
+            and findings. A missing required slot returns `needs_clarification` without
+            calling the orchestrator.
         """
+        conversation_started = False
+        if thread_id:
+            snapshot = self.orchestrator.get_state({"configurable": {"thread_id": thread_id}})
+            conversation_started = bool((snapshot.values or {}).get("messages"))
         thread_id = thread_id or str(uuid4())
         trace_id, tracer = None, self.tracer
         if self.observability is not None:
             trace_id, tracer = self.observability.new_trace()
+        reading = self.reader.read(message)
+        if hasattr(reading, "__await__"):
+            reading = await reading
+        decision = self.manager.decide(
+            message=message,
+            user_id=user_id,
+            thread_id=thread_id,
+            reading=reading,
+            saved_field_id=saved_field_id(self.store, user_id),
+            conversation_started=conversation_started,
+        )
+        if decision.action != "proceed":
+            return ChatResponse(
+                message=message,
+                user_id=user_id,
+                thread_id=thread_id,
+                status=decision.status,
+                clarifying_question=decision.answer if decision.action == "clarify" else None,
+                answer=decision.answer or "",
+                tools_called=[],
+                requirements=None,
+                findings={},
+                trace_id=trace_id,
+            )
         events = start_recording()  # guardrails and tool errors append here during the run
+        orchestrator_message = handoff_message(decision) if decision.field_id or decision.problem else message
         result = await self.orchestrator.ainvoke(
             # The empty findings clear the last question's evidence (see merge_findings).
-            {"messages": [{"role": "user", "content": message}], "findings": {}},
+            {"messages": [{"role": "user", "content": orchestrator_message}], "findings": {}},
             run_config("chat", thread_id, tracer, user_id, self.tags),
             context=FarmerContext(user_id=user_id),
         )
@@ -75,6 +115,7 @@ class ChatService:
             message=message,
             user_id=user_id,
             thread_id=thread_id,
+            status="answered",
             answer=result["messages"][-1].text,
             tools_called=tools_called(current_turn(result["messages"])),
             requirements=result.get("requirements"),

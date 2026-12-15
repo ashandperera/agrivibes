@@ -43,7 +43,7 @@ def no_repeats(path: list[str]) -> bool:
 def test_fertiliser_question_follows_the_expected_path(client, vector_store):
     _, models = use_orchestrator(vector_store, **FERTILISER_SCRIPT)
 
-    body = chat(client, f"Should I fertilise {MINNERIYA} this week?")
+    body = chat(client, f"Should I apply fertiliser on {MINNERIYA} this week?")
 
     assert tool_path(body) == EXPECTED
     assert no_repeats(tool_path(body))
@@ -53,7 +53,7 @@ def test_fertiliser_question_follows_the_expected_path(client, vector_store):
 def test_the_advisory_agent_is_last_and_its_answer_is_the_reply(client, vector_store):
     use_orchestrator(vector_store, **FERTILISER_SCRIPT)
 
-    body = chat(client, f"Should I fertilise {MINNERIYA} this week?")
+    body = chat(client, f"Should I apply fertiliser on {MINNERIYA} this week?")
 
     assert tool_path(body)[-1] == "ask_advisory_agent"
     assert body["answer"].startswith("Wait. Heavy rain is expected")
@@ -73,7 +73,7 @@ def test_no_repeats_catches_a_loop(client, vector_store):
                                                 AIMessage(content="Rain."))],
     )
 
-    body = chat(client, "Has it rained?")
+    body = chat(client, "Has it rained on my Minneriya field?")
 
     assert tool_path(body).count("ask_weather_agent") == 3
     assert not no_repeats(tool_path(body))

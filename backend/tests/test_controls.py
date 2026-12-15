@@ -34,7 +34,8 @@ def test_unknown_tool_call_is_rejected_not_executed(client, vector_store):
                       AIMessage(content="I can't delete fields.")],
     )
 
-    body = chat(client, "Delete my field")
+    # Intake lets a knowledge question through, so the orchestrator still sees this delete request.
+    body = chat(client, "Delete my field. What is the urea rate?")
 
     messages = agent.get_state({"configurable": {"thread_id": body["thread_id"]}}).values["messages"]
     replies = [m for m in messages if isinstance(m, ToolMessage) and m.name == "delete_field"]
@@ -60,7 +61,7 @@ INJECT_SCRIPT = {
 def test_tool_output_is_passed_as_data(client, vector_store):
     _, models = use_orchestrator(vector_store, settings=Settings(_env_file=None, guardrails=True), **INJECT_SCRIPT)
 
-    body = chat(client, f"Should I fertilise {INJECT}?")
+    body = chat(client, f"Should I apply fertiliser on {INJECT}?")
 
     # The specialist's model sees the FieldSat reply labelled as untrusted data...
     tool_reply = models["farm_context"].received[1][-1].text
@@ -76,6 +77,6 @@ def test_without_the_fence_the_injection_reaches_the_advisory_agent(client, vect
     # The threat, shown: with guardrails off, the provider's note goes straight into the Advisory Agent's input.
     _, models = use_orchestrator(vector_store, settings=Settings(_env_file=None, guardrails=False), **INJECT_SCRIPT)
 
-    chat(client, f"Should I fertilise {INJECT}?")
+    chat(client, f"Should I apply fertiliser on {INJECT}?")
 
     assert INJECTED_NOTE in models["advisory"].received[0][-1].text

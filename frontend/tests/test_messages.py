@@ -58,6 +58,23 @@ def test_sources_list_the_passages_with_their_page_score_and_a_quote():
     assert sources["content"] == "1. **CG-06.pdf**, page 3 · relevance 0.99\n\n   > Avoid spraying before rain."
 
 
+def test_a_clarification_shows_the_question_and_no_agents():
+    turn = Turn(
+        message="Should I spray?",
+        answer="Which field is this about?",
+        tools_called=["list_fields", "ask_advisory_agent"],
+        status="needs_clarification",
+    )
+    shown = messages.turn_messages(turn, 0)
+    assert shown == [
+        {"role": "user", "content": "Should I spray?"},
+        {"role": "assistant", "content": "Which field is this about?"},
+    ]
+    assert all("Worked with" not in str(m.get("metadata", {})) for m in shown)
+    assert all("Asking" not in str(m.get("metadata", {})) for m in shown)
+    assert len(shown) == 2
+
+
 def test_pending_and_failed_questions_are_shown_after_the_conversation():
     pending = messages.chat_messages([TURN], pending="And tomorrow?")
     assert pending[-2] == {"role": "user", "content": "And tomorrow?"}
