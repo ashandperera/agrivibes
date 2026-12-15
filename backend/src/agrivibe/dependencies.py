@@ -34,6 +34,7 @@ from agrivibe.core.mcp import FieldSat
 from agrivibe.core.reranker import Reranker
 from agrivibe.core.tracing import Observability, create_observability, create_tracer, prompt_tracing
 from agrivibe.db.vectorstore import create_vector_store
+from agrivibe.language.layer import LanguageLayer, ModelTranslator
 from agrivibe.service.answering import AnswerService
 from agrivibe.service.chatting import ChatService
 from agrivibe.service.intake import ClarificationManager, FieldCatalog, RuleIntakeReader
@@ -158,6 +159,7 @@ def build_chat_service(settings: Settings, fieldsat: FieldSat, catalog: FieldCat
         store=store,
         reader=reader,
         manager=ClarificationManager(catalog),
+        language_layer=LanguageLayer(translator=ModelTranslator(model)),
     )
 
 

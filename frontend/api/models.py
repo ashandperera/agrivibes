@@ -53,6 +53,7 @@ class Turn(BaseModel):
     findings: dict[str, Finding] = {}
     seconds: float = 0.0
     trace_id: str | None = None  # the Langfuse trace of this turn, for 👍/👎 (Lesson 3)
+    language: str = "en"  # detected language of this farmer message: en or si
 
     @property
     def field_id(self) -> str | None:

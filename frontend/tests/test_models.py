@@ -21,4 +21,6 @@ def test_a_turn_knows_its_field_and_every_source_it_cited():
         findings={"knowledge": Finding(summary="Wait.", data={"found": True}, sources=[passage])},
     )
     assert turn.field_id == "SL-PADDY-MINNERIYA" and turn.sources == [passage]
+    assert turn.language == "en"
+    assert Turn(message="Hi", answer="Hello.", tools_called=[], language="si").language == "si"
     assert Turn(message="Hi", answer="Hello.", tools_called=[]).field_id is None

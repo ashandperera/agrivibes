@@ -26,6 +26,7 @@ from agrivibe.core.guardrails import (
     specialist_guardrails,
 )
 from agrivibe.core.llm import create_chat_model
+from agrivibe.language.layer import LanguageLayer, ModelTranslator
 from agrivibe.service.chatting import ChatService
 from tests.fakes import FakeVectorStore, load_fake_fieldsat
 
@@ -78,7 +79,12 @@ async def build_service(settings: Settings, use_pinecone: bool) -> ChatService:
         guardrails=orchestrator_guardrails(settings, moderate),
     )
     # Intake stays on RuleIntakeReader and the default four registered fields.
-    return ChatService(orchestrator, store=store)
+    # English items never call the translator. Sinhala items are translated before intake.
+    return ChatService(
+        orchestrator,
+        store=store,
+        language_layer=LanguageLayer(translator=ModelTranslator(model)),
+    )
 
 
 def pinecone_available(settings: Settings) -> bool:
