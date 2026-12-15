@@ -57,6 +57,7 @@ def answer(question: str, thread_id: str | None, turns: list[Turn]):
         seconds=reply.seconds,
         field_id=reply.field_id,
         tools_called=reply.tools_called,
+        language=reply.language,
         specialists={name: "ok" if finding.ok else "no_data" for name, finding in reply.findings.items()},
     )
     turns = turns + [reply]

@@ -65,6 +65,10 @@ class ChatResponse(BaseModel):
         default_factory=list,
         description="Guardrails that fired on this turn, and tool_error when a tool failed (Lesson 3).",
     )
+    language: Literal["en", "si"] = Field(
+        default="en",
+        description="Detected language of this farmer message. Uncertain or Latin-only text is en.",
+    )
 
 
 class FeedbackRequest(BaseModel):

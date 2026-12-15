@@ -43,3 +43,54 @@ Intake never asks more than two clarifying questions in a row. After that it ret
 ## Limitation
 
 The rule list can miss a rare wording. The LLM fallback runs only on exceptions or a missing `question_type`. A confident wrong model classification is corrected only by the knowledge-to-unclear check: if the model says `knowledge` and the message has no knowledge hint, no field, and no problem, Python treats it as `unclear`.
+
+# Case 7: Sinhala language layer
+
+## Problem
+
+Farmers ask in Sinhala, including mixed Sinhala and English field names. The specialist agents, intake rules, and evidence checks are written for English. Sending Sinhala straight into those agents would skip the slot rules and the evidence checks.
+
+## Design
+
+`POST /chat` detects the language of each message before intake.
+
+- Sinhala Unicode (U+0D80–U+0DFF) means `si`. Mixed Sinhala script and English words is still `si`.
+- Empty text, Latin-only text, and romanised Sinhala are `en`. Uncertain input stays on the English path.
+- `language` is returned on every `/chat` response, including clarification turns. It is the detected language of the farmer's message, even when the answer falls back to English.
+- For `si`, a translator turns the message into English. Intake and the orchestrator see only that English text. The response `message` stays the farmer's original text.
+- The English answer, including a Case 5 clarifying question, is translated back to Sinhala.
+- English messages do not call the translator.
+
+The production translator is one chat-model call (`ModelTranslator`), using the same `CHAT_MODEL` and OpenAI key as the agents. It is not a Google Translate call, a Python translation library, or another agent. Tests and the corruption checks inject a fake translator. `build_chat_service` and the eval harness both pass `ModelTranslator` around the existing chat model.
+
+## Alternatives and trade-offs
+
+- A translation API such as Google Translate would add a new vendor and a new key. The model can still change a number, so Python would still have to check the answer. The existing chat model is already configured.
+- Detecting language with a model call would spend a request on every message, including English, and could be unsure. Sinhala script is a deterministic signal. Romanised Sinhala has no script, so it stays English.
+- Letting the Advisory Agent answer in Sinhala directly is the unused stretch. The must-have path keeps every specialist in English so the existing evidence checks and Case 5 slot rules still apply.
+- The cost of this path is two extra model calls on a Sinhala turn, and the model may paraphrase ordinary words. The prompt asks it to keep figures. The Python token check is what actually blocks a changed number or field ID.
+
+Findings, requirements, and tool names stay in their existing English structure. Only the farmer-facing `answer` and clarifying question are translated.
+
+## Glossary
+
+`backend/src/agrivibe/language/glossary_si.json` lists 10 farm terms. The translator prompt includes those pairs. Edit the JSON to change a term; the agent prompts stay the same. The Sinhala wording is a draft for review, not an official Department of Agriculture list.
+
+## Protected tokens
+
+Before a Sinhala reply is shown, Python checks the English text against the translation. These must appear unchanged, with the same counts:
+
+- field IDs such as `SL-PADDY-MINNERIYA`
+- numbers, including decimals, percents, and a following unit such as `20 mm` or `15.2%`
+- dates such as `2 October 2026` and `2026-10-02`
+- citation IDs in brackets, such as `[cg-06]`
+
+ASCII digits are required. Sinhala numerals do not count as the same token. If any protected token is missing or changed, the farmer sees the English answer plus: `The Sinhala translation could not be verified, so the English answer is shown to preserve the original figures.`
+
+## When translation fails
+
+If the Sinhala message cannot be translated, chat does not call intake or the orchestrator. The farmer sees: `I could not translate that message into English, so I did not ask the agents. Please ask again in English or Sinhala.` The same notice is used when the translator returns an empty string or raises. Untranslated Sinhala is not sent to the English agents.
+
+## Limitation
+
+Detection is per message, not per conversation. A Sinhala follow-up in an English thread is translated; an English follow-up is not. The translator can still paraphrase ordinary words. Only the protected tokens are checked mechanically. The glossary draft should be reviewed by someone who farms in Sinhala before it is treated as authoritative.

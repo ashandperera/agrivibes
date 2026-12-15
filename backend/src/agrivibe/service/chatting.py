@@ -6,6 +6,7 @@ from langchain_core.messages import AIMessage, BaseMessage
 from agrivibe.agents.orchestrator.memory import FarmerContext
 from agrivibe.core.guardrails import start_recording
 from agrivibe.core.tracing import Observability, run_config
+from agrivibe.language.layer import LanguageLayer
 from agrivibe.models.chat import ChatResponse
 from agrivibe.service.answering import current_turn
 from agrivibe.service.intake import ClarificationManager, RuleIntakeReader, handoff_message, saved_field_id
@@ -36,6 +37,7 @@ class ChatService:
         manager: ClarificationManager | None = None,
         reader=None,
         store=None,
+        language_layer: LanguageLayer | None = None,
     ):
         """Initializes the service.
 
@@ -47,6 +49,8 @@ class ChatService:
             manager: Pending-slot manager. A new in-memory manager is used when omitted.
             reader: Intake reader with a `read` method. Sync or async. The rule reader is used when omitted.
             store: The LangGraph store that holds each farmer's saved field, or None.
+            language_layer: Detects Sinhala, translates around intake, and checks numbers and field IDs.
+                English messages skip translation. A layer without a translator is used when omitted.
         """
         self.orchestrator = orchestrator
         self.tracer = tracer
@@ -55,6 +59,7 @@ class ChatService:
         self.manager = manager or ClarificationManager()
         self.reader = reader or RuleIntakeReader()
         self.store = store
+        self.language_layer = language_layer or LanguageLayer()
 
     async def chat(self, message: str, user_id: str, thread_id: str | None = None) -> ChatResponse:
         """Sends one message to the orchestrator and returns its reply.
@@ -77,11 +82,25 @@ class ChatService:
         trace_id, tracer = None, self.tracer
         if self.observability is not None:
             trace_id, tracer = self.observability.new_trace()
-        reading = self.reader.read(message)
+        language, working, blocked = await self.language_layer.prepare(message)
+        if blocked:
+            return ChatResponse(
+                message=message,
+                user_id=user_id,
+                thread_id=thread_id,
+                status="answered",
+                answer=blocked,
+                tools_called=[],
+                requirements=None,
+                findings={},
+                trace_id=trace_id,
+                language=language,
+            )
+        reading = self.reader.read(working)
         if hasattr(reading, "__await__"):
             reading = await reading
         decision = self.manager.decide(
-            message=message,
+            message=working,
             user_id=user_id,
             thread_id=thread_id,
             reading=reading,
@@ -89,20 +108,22 @@ class ChatService:
             conversation_started=conversation_started,
         )
         if decision.action != "proceed":
+            shown = await self.language_layer.render(language, decision.answer or "")
             return ChatResponse(
                 message=message,
                 user_id=user_id,
                 thread_id=thread_id,
                 status=decision.status,
-                clarifying_question=decision.answer if decision.action == "clarify" else None,
-                answer=decision.answer or "",
+                clarifying_question=shown if decision.action == "clarify" else None,
+                answer=shown,
                 tools_called=[],
                 requirements=None,
                 findings={},
                 trace_id=trace_id,
+                language=language,
             )
         events = start_recording()  # guardrails and tool errors append here during the run
-        orchestrator_message = handoff_message(decision) if decision.field_id or decision.problem else message
+        orchestrator_message = handoff_message(decision) if decision.field_id or decision.problem else working
         result = await self.orchestrator.ainvoke(
             # The empty findings clear the last question's evidence (see merge_findings).
             {"messages": [{"role": "user", "content": orchestrator_message}], "findings": {}},
@@ -111,15 +132,17 @@ class ChatService:
         )
         if self.observability is not None and trace_id is not None:
             self.observability.record_events(trace_id, events)
+        english_answer = result["messages"][-1].text
         return ChatResponse(
             message=message,
             user_id=user_id,
             thread_id=thread_id,
             status="answered",
-            answer=result["messages"][-1].text,
+            answer=await self.language_layer.render(language, english_answer),
             tools_called=tools_called(current_turn(result["messages"])),
             requirements=result.get("requirements"),
             findings=result.get("findings") or {},
             trace_id=trace_id,
             guardrails=sorted({name for name, _ in events}),
+            language=language,
         )
