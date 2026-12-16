@@ -1,6 +1,7 @@
 name: Backend
 
 on:
+  workflow_dispatch:
   pull_request:
     paths: ["backend/**", ".github/workflows/backend.yml"]
   push:
@@ -49,7 +50,13 @@ jobs:
         working-directory: .
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          EVENT: ${{ github.event_name }}
         run: |
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            echo "agent=true" >> "$GITHUB_OUTPUT"
+            echo "Manual run: smoke eval gate will execute." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           if git diff --name-only "$BASE" HEAD | grep -qE '^backend/(src|evals)/'; then
             echo "agent=true" >> "$GITHUB_OUTPUT"
           else
