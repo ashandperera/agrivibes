@@ -119,10 +119,12 @@ def test_lesson2_chat_supplies_demo_identity_and_keeps_the_thread():
     )
     reply = client.chat("Is my field stressed?")
     client.chat("Has it rained?", reply.thread_id)
+    client.chat("Should I spray?", user_id="farmer-002")
 
     assert bodies == [
         {"message": "Is my field stressed?", "user_id": "farmer-001", "thread_id": None},
         {"message": "Has it rained?", "user_id": "farmer-001", "thread_id": "lesson-thread"},
+        {"message": "Should I spray?", "user_id": "farmer-002", "thread_id": None},
     ]
 
 

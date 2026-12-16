@@ -20,6 +20,7 @@ import settings
 from contracts import page
 from handlers import chat as chat_handlers
 from handlers import conversations
+from handlers.farmers import next_farmer_id
 from theme.theme import AVATAR, LAUNCH
 
 logging.basicConfig(format="%(levelname)s:     %(name)s: %(message)s")
@@ -62,10 +63,18 @@ with gr.Blocks(title="AgriVibe", fill_height=True) as demo:
         )
         delete = gr.Button("Delete conversation", variant="stop", size="sm", visible=settings.BACKEND_MODE != "lesson2")
         gr.Markdown(
-            "Lesson 2: chat history stays in this page until you reload. Backend memory is lost on task replacement.",
+            "New chat keeps this farmer's saved field. New farmer starts with none. Switch back any time.",
             visible=settings.BACKEND_MODE == "lesson2",
         )
-        gr.Markdown(page.farmer(settings.FARMER_NAME, settings.FARMER_ID), elem_classes="app-farmer")
+        farmer_choices = gr.State([settings.LESSON2_USER_ID])
+        farmer_id = gr.Dropdown(
+            label="Farmer",
+            choices=[settings.LESSON2_USER_ID],
+            value=settings.LESSON2_USER_ID,
+            visible=settings.BACKEND_MODE == "lesson2",
+        )
+        new_farmer = gr.Button("New farmer", size="sm", visible=settings.BACKEND_MODE == "lesson2")
+        who = gr.Markdown(page.farmer(settings.FARMER_NAME, settings.FARMER_ID), elem_classes="app-farmer")
 
     with gr.Column(scale=1, elem_classes="app-main"):  # the chat column, centred at a readable width
         top = gr.Markdown(page.header(None, None, None), elem_classes="app-header")
@@ -92,7 +101,7 @@ with gr.Blocks(title="AgriVibe", fill_height=True) as demo:
     conversation = [chat, thread_id, turns, top, threads]
     answer_event = {
         "fn": chat_handlers.answer,
-        "inputs": [question, thread_id, turns],
+        "inputs": [question, thread_id, turns, farmer_id],
         "outputs": conversation,
         "concurrency_limit": 10,  # Gradio's default is 1: a second tab would wait for the first one's answer
         "show_progress": "hidden",  # the pending thought in the chat already shows the progress
@@ -110,6 +119,19 @@ with gr.Blocks(title="AgriVibe", fill_height=True) as demo:
     chat.example_select(chat_handlers.suggest, turns, [box, chat, question], queue=False).success(**answer_event)
     chat.like(chat_handlers.feedback, turns, None, queue=False)
     new.click(conversations.fresh, outputs=conversation, queue=False, **quiet)
+
+    def show_farmer(chosen: str):
+        """A different farmer starts a blank chat. Their saved field stays on the backend."""
+        name = settings.FARMER_NAME if chosen == settings.LESSON2_USER_ID else "New farmer"
+        return page.farmer(name, chosen), *conversations.fresh()
+
+    def add_farmer(choices: list[str]):
+        nxt = next_farmer_id(choices)
+        updated = [*choices, nxt]
+        return updated, gr.Dropdown(choices=updated, value=nxt)
+
+    new_farmer.click(add_farmer, farmer_choices, [farmer_choices, farmer_id], queue=False, **quiet)
+    farmer_id.change(show_farmer, farmer_id, [who, *conversation], queue=False, **quiet)
     threads.input(conversations.open_thread, threads, conversation, **quiet)
     delete.click(
         conversations.delete_thread,

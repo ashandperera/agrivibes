@@ -9,6 +9,7 @@ from api.client import BackendUnavailable, ConversationNotFound
 from api.models import ChatReply, Finding, Source, Thread, ThreadSummary, Turn
 from contracts import messages
 from handlers import chat, conversations
+from handlers.farmers import next_farmer_id
 
 UPDATED = "2026-11-01T10:00:24Z"
 
@@ -22,8 +23,9 @@ class FakeClient:
     def is_up(self):
         return self.error is None
 
-    def chat(self, message, thread_id=None):
-        self.calls.append(("chat", message, thread_id))
+    def chat(self, message, thread_id=None, user_id=None):
+        call = ("chat", message, thread_id) if user_id is None else ("chat", message, thread_id, user_id)
+        self.calls.append(call)
         if self.error:
             raise self.error
         return self.reply
@@ -102,6 +104,19 @@ def test_an_empty_question_is_refused():
 def test_a_suggestion_is_asked_as_if_typed():
     _, messages, question = chat.suggest([], gr.SelectData(None, {"index": 0, "value": {"text": "Is it raining?"}}))
     assert question == "Is it raining?" and messages[0]["content"] == "Is it raining?"
+
+
+def test_the_next_farmer_id_follows_the_ones_already_listed():
+    assert next_farmer_id(["farmer-001"]) == "farmer-002"
+    assert next_farmer_id(["farmer-001", "farmer-002"]) == "farmer-003"
+
+
+def test_a_chosen_farmer_is_sent_with_the_question(fake):
+    client = fake(reply=REPLY, threads=[SUMMARY])
+
+    chat.answer("Should I spray?", None, [], farmer_id="farmer-002")
+
+    assert client.calls == [("chat", "Should I spray?", None, "farmer-002")]
 
 
 def test_answer_fills_the_chat_the_header_and_the_sidebar(fake, caplog):

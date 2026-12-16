@@ -39,11 +39,14 @@ def suggest(turns: list[Turn], event: gr.SelectData):
     return ask(event.value["text"], turns)
 
 
-def answer(question: str, thread_id: str | None, turns: list[Turn]):
-    """Sends the question to POST /chat and fills the chat, the header and the sidebar."""
+def answer(question: str, thread_id: str | None, turns: list[Turn], farmer_id: str | None = None):
+    """Sends the question to POST /chat and fills the chat, the header and the sidebar.
+
+    `farmer_id` is the Lesson 2 farmer chosen on the page. Empty keeps the client's default.
+    """
     thread_id = thread_id or None  # the hidden textbox holds "" for a new conversation
     try:
-        reply = client.agrivibe.chat(question, thread_id)
+        reply = client.agrivibe.chat(question, thread_id, user_id=farmer_id or None)
     except ConversationNotFound as error:
         log_turn(thread_id=thread_id, status="not_found")
         return messages.chat_messages([], failed=(question, str(error))), None, [], header_for([]), thread_list(None)
@@ -58,6 +61,7 @@ def answer(question: str, thread_id: str | None, turns: list[Turn]):
         field_id=reply.field_id,
         tools_called=reply.tools_called,
         language=reply.language,
+        **({"farmer_id": farmer_id} if farmer_id else {}),
         specialists={name: "ok" if finding.ok else "no_data" for name, finding in reply.findings.items()},
     )
     turns = turns + [reply]
